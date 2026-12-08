@@ -90,6 +90,40 @@ describe('registerSubagentTool', () => {
     expect(models).toEqual(['magpie/claude/sonnet', 'deepseek/deep-flash']);
   });
 
+  test('validates a caller thinking level and forwards the default or selection to the runner', async () => {
+    const registered: any[] = [];
+    const levels: Array<string | undefined> = [];
+    registerSubagentTool(
+      { registerTool: (tool: unknown) => registered.push(tool) },
+      {
+        agents: [{ ...agent, thinking: 'medium', thinkingLevels: ['low', 'medium', 'high'] }],
+        run: async ({ thinking }) => {
+          levels.push(thinking);
+          return { output: 'done' } as AgentResult;
+        },
+      },
+    );
+    expect(registered[0].promptGuidelines).toContain(
+      'Allowed thinking levels for scout: low, medium, high (default: medium)',
+    );
+
+    const ctx = { cwd: '/repo', modelRegistry: { getAvailable: () => [] } };
+    const invoke = (thinking?: string) =>
+      registered[0].execute(
+        'call-1',
+        { agent: 'scout', task: 'Scout', thinking },
+        undefined,
+        undefined,
+        ctx,
+      );
+    await invoke();
+    await invoke('high');
+    await expect(invoke('xhigh')).rejects.toThrow(
+      'Thinking level "xhigh" is not allowed for agent "scout"',
+    );
+    expect(levels).toEqual(['medium', 'high']);
+  });
+
   test('narrows the session agent allowlist to the inherited one', () => {
     const offered = (allowedAgents: string[] | undefined, env: Record<string, string>) => {
       const registered: any[] = [];

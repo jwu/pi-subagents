@@ -114,6 +114,29 @@ describe('runSubagent', () => {
     expect(calls[0].env.PI_SUBAGENT_DEBUG).toBe('false');
   });
 
+  test('passes a caller thinking level in place of the profile default', async () => {
+    let args: string[] = [];
+    await runSubagent({
+      agent: baseAgent,
+      thinking: 'high',
+      task: 'List files',
+      cwd: '/repo',
+      tempRoot: '/tmp/pi-subagents-test',
+      agentDir: '/root/.pi/agent',
+      resolvePi: async () => ({ command: 'pi', entryPoint: null }),
+      fs: {
+        makeTempDir: async () => '/tmp/pi-subagents-test/run-1',
+        writeFile: async () => undefined,
+        removeDir: async () => undefined,
+      },
+      runner: async (invocation) => {
+        args = invocation.args;
+        return { exitCode: 0 };
+      },
+    });
+    expect(args[args.indexOf('--thinking') + 1]).toBe('high');
+  });
+
   test('limits the child max depth by its own budget and the inherited limit', async () => {
     const maxDepthFor = async (options: {
       maxDepth: number;

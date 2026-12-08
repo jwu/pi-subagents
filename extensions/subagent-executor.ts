@@ -106,6 +106,8 @@ export interface ExecutorFs {
 export interface RunSubagentOptions {
   agent: AgentConfig;
   model?: string;
+  /** 调用方选定的推理等级；缺省时使用代理定义的默认值。 */
+  thinking?: AgentConfig['thinking'];
   task: string;
   cwd: string;
   signal?: AbortSignal;
@@ -471,7 +473,7 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
       options.model ??
       selectAgentModel(options.agent, undefined, () => modelRegistry.getAvailable());
     if (model) args.push('--model', model);
-    args.push('--thinking', options.agent.thinking);
+    args.push('--thinking', options.thinking ?? options.agent.thinking);
     if (options.agent.tools.length > 0) args.push('--tools', options.agent.tools.join(','));
     args.push('--session-dir', subagentSessionDir(options.cwd, options.agentDir));
     if (options.session?.effective === 'fork' && options.session.file) {

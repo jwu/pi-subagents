@@ -12,6 +12,8 @@ import {
   delegationDepthLimit,
   narrowAllowedAgents,
   selectAgentModel,
+  selectAgentThinking,
+  type ThinkingLevel,
 } from '@johnnywu/pi-agent-profiles';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
@@ -51,6 +53,12 @@ const SubagentParams = {
       description:
         'Optional model ID or provider/model ID. Defaults to the first entry in the agent profile’s models list if configured.',
     },
+    thinking: {
+      type: 'string',
+      enum: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+      description:
+        'Optional reasoning level. Defaults to the agent profile’s thinking level and must be in its thinkingLevels list if configured.',
+    },
     cwd: { type: 'string', description: 'Working directory for the agent process' },
     session: {
       type: 'string',
@@ -68,6 +76,7 @@ type SubagentParamsType = {
   task: string;
   cwd?: string;
   model?: string;
+  thinking?: ThinkingLevel;
   session?: SubagentSessionMode;
 };
 
@@ -428,9 +437,19 @@ export function registerSubagentTool(
   const modelGuidelines = agents.flatMap(({ name, models }) =>
     models?.length ? [`Allowed models for ${name}: ${models.join(', ')}`] : [],
   );
+  const thinkingGuidelines = agents.flatMap(({ name, thinking, thinkingLevels }) =>
+    thinkingLevels?.length
+      ? [`Allowed thinking levels for ${name}: ${thinkingLevels.join(', ')} (default: ${thinking})`]
+      : [],
+  );
   const promptGuidelines =
     agentNames.length > 0
-      ? [`Available subagents: ${agentNames}`, ...modelGuidelines, sessionGuideline]
+      ? [
+          `Available subagents: ${agentNames}`,
+          ...modelGuidelines,
+          ...thinkingGuidelines,
+          sessionGuideline,
+        ]
       : undefined;
 
   pi.registerTool({
@@ -438,7 +457,7 @@ export function registerSubagentTool(
     label: 'Subagent',
     description: 'Delegate a task to a named sub-agent running in an isolated pi process.',
     promptSnippet:
-      'Delegate isolated tasks with subagent({ agent, task, cwd?, model?, session? }).',
+      'Delegate isolated tasks with subagent({ agent, task, cwd?, model?, thinking?, session? }).',
     promptGuidelines,
     parameters: SubagentParams,
 
@@ -458,12 +477,14 @@ export function registerSubagentTool(
       }
 
       const model = selectAgentModel(agent, params.model, () => ctx.modelRegistry.getAvailable());
+      const thinking = selectAgentThinking(agent, params.thinking);
       const childCwd = params.cwd ?? ctx.cwd;
       const session = resolveSubagentSession(params.session, childCwd, ctx, options.agentDir);
       try {
         const result = await runner({
           agent,
           model,
+          thinking,
           task: params.task,
           cwd: childCwd,
           signal,
