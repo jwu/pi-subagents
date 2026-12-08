@@ -1,3 +1,10 @@
+# [2.7.0](https://github.com/jwu/pi-subagents/compare/v2.6.1...v2.7.0) (2026-12-08)
+
+
+### Features
+
+* let callers select an allowed thinking level ([c877aaf](https://github.com/jwu/pi-subagents/commit/c877aafb147ff5841783731777427cfdc51a4398))
+
 ## [2.6.1](https://github.com/jwu/pi-subagents/compare/v2.6.0...v2.6.1) (2026-11-26)
 
 
