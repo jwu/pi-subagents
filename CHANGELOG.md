@@ -1,3 +1,10 @@
+## [2.7.1](https://github.com/jwu/pi-subagents/compare/v2.7.0...v2.7.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* dispose the model runtime after each subagent run ([8616c22](https://github.com/jwu/pi-subagents/commit/8616c224f8e92d7c7d91e56996ed00155ac9d4d2))
+
 # [2.7.0](https://github.com/jwu/pi-subagents/compare/v2.6.1...v2.7.0) (2026-12-08)
 
 
