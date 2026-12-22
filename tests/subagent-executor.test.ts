@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
+import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { resolvePiEntryPoint, runSubagent } from '../extensions/subagent-executor.ts';
 import type { AgentConfig } from '../extensions/agent-loader.ts';
 
@@ -367,6 +368,50 @@ describe('runSubagent', () => {
     });
 
     expect(result.usage.contextWindow).toBe(1_000_000);
+  });
+
+  test('disposes the model runtime and keeps the result when that fails', async () => {
+    const events: string[] = [];
+    const originalCreate = ModelRuntime.create;
+    ModelRuntime.create = async (options) =>
+      Object.assign(await originalCreate.call(ModelRuntime, options), {
+        dispose: async () => {
+          events.push('dispose');
+          throw new Error('dispose failed');
+        },
+      });
+
+    try {
+      const result = await runSubagent({
+        agent: baseAgent,
+        task: 'List files',
+        cwd: '/repo',
+        tempRoot: '/tmp/pi-subagents-test',
+        resolvePi: async () => ({ command: '/usr/local/bin/node', entryPoint: '/pi/dist/cli.js' }),
+        fs: {
+          makeTempDir: async () => '/tmp/pi-subagents-test/run-dispose',
+          writeFile: async () => undefined,
+          removeDir: async () => {
+            events.push('removeDir');
+          },
+        },
+        runner: async (_invocation, handlers) => {
+          events.push('run');
+          handlers.stdout(
+            JSON.stringify({
+              type: 'message_end',
+              message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] },
+            }) + '\n',
+          );
+          return { exitCode: 0 };
+        },
+      });
+
+      expect(result).toMatchObject({ isError: false, output: 'done' });
+      expect(events).toEqual(['run', 'dispose', 'removeDir']);
+    } finally {
+      ModelRuntime.create = originalCreate;
+    }
   });
 
   test('uses aggregate usage from agent_end messages when available', async () => {

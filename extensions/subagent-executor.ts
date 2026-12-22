@@ -397,6 +397,8 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
   let finalAssistantStopReason: string | undefined;
   let finalAssistantErrorMessage: string | undefined;
   const warnings: string[] = [];
+  // dispose 是 pi 1.11.0 起的方法，旧版没有。
+  let modelRuntime: (ModelRuntime & { dispose?(): Promise<void> }) | undefined;
 
   const progress = (status: AgentProgress['status']): AgentProgress => {
     const at = now();
@@ -451,11 +453,11 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
     }
 
     const pi = await resolvePi();
-    const runtime = await ModelRuntime.create({
+    modelRuntime = await ModelRuntime.create({
       authPath: options.agentDir ? path.join(options.agentDir, 'auth.json') : undefined,
       modelsPath: options.agentDir ? path.join(options.agentDir, 'models.json') : undefined,
     });
-    const modelRegistry = new ModelRegistry(runtime);
+    const modelRegistry = new ModelRegistry(modelRuntime);
     const args = [
       ...(pi.entryPoint ? [pi.entryPoint] : []),
       '--mode',
@@ -632,6 +634,8 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
       stderr,
     };
   } finally {
+    // 停掉本次运行的后台目录刷新；清理失败不能盖掉子代理的结果。
+    await modelRuntime?.dispose?.().catch(() => undefined);
     await fileSystem.removeDir(tempDir);
   }
 }
