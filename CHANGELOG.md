@@ -1,3 +1,10 @@
+# [2.9.0](https://github.com/jwu/pi-subagents/compare/v2.8.0...v2.9.0) (2026-12-26)
+
+
+### Features
+
+* accept inline agent profiles in subagent ([131b44f](https://github.com/jwu/pi-subagents/commit/131b44fb2a28d990268bad65befda353fa019d0b))
+
 # [2.8.0](https://github.com/jwu/pi-subagents/compare/v2.7.1...v2.8.0) (2026-12-26)
 
 
