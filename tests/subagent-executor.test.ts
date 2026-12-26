@@ -853,6 +853,7 @@ describe('runSubagent', () => {
     const allowedFor = async (options: {
       allowedAgents?: string[];
       availableAgents?: string[];
+      allowInline?: boolean;
     }) => {
       let env: NodeJS.ProcessEnv = {};
       await runSubagent({
@@ -860,6 +861,7 @@ describe('runSubagent', () => {
         task: 'Delegate',
         cwd: '/repo',
         availableAgents: options.availableAgents,
+        allowInline: options.allowInline,
         resolvePi: async () => ({ command: 'pi', entryPoint: null }),
         fs: {
           makeTempDir: async () => '/tmp/pi-subagents-test/run-empty-allowed',
@@ -877,6 +879,7 @@ describe('runSubagent', () => {
           return { exitCode: 0 };
         },
       });
+      if (options.allowInline && !options.allowedAgents) expect(env.PI_SUBAGENT_VISIBLE).toBe('');
       return env.PI_SUBAGENT_ALLOWED;
     };
 
@@ -884,6 +887,7 @@ describe('runSubagent', () => {
     try {
       // 代理只允许不存在的名字：子进程必须拿到空列表，而不是没有限制。
       delete process.env.PI_SUBAGENT_ALLOWED;
+      expect(await allowedFor({ availableAgents: [], allowInline: true })).toBeUndefined();
       expect(
         await allowedFor({ allowedAgents: ['ghost'], availableAgents: ['scout', 'worker'] }),
       ).toBe('');

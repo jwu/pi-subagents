@@ -1,10 +1,18 @@
+import type { InlineAgentProfile } from '@johnnywu/pi-agent-profiles';
 import type { AgentProgress, AgentToolLog } from './subagent-executor.ts';
 import { numberArg, preview, shortenPath, stringArg } from './tool-args.ts';
 
 export interface SubagentCallArgs {
-  agent?: string;
+  agent?: string | InlineAgentProfile;
   task?: string;
   session?: 'none' | 'fork';
+}
+
+// 流式参数可能尚未完整，渲染时只读取显示名。
+export function agentLabel(agent: unknown): string {
+  if (typeof agent === 'string') return agent;
+  if (!agent || typeof agent !== 'object') return '...';
+  return ('name' in agent && typeof agent.name === 'string' && agent.name.trim()) || 'inline';
 }
 
 export interface RenderTextOptions {
@@ -155,9 +163,9 @@ function formatToolTitle(name: string, args: Record<string, unknown>): string {
       return `webfetch ${url}${mode ? ` (${mode})` : ''}`.trimEnd();
     }
     case 'subagent': {
-      const agent = stringArg(args, 'agent');
+      const agent = agentLabel(args.agent);
       const task = stringArg(args, 'task');
-      return `${name} ${agent ?? ''}${task ? ` ${quote(preview(task, 60))}` : ''}`.trimEnd();
+      return `${name} ${agent}${task ? ` ${quote(preview(task, 60))}` : ''}`.trimEnd();
     }
     default: {
       const values = Object.values(args).filter((value) => typeof value === 'string') as string[];
@@ -211,8 +219,9 @@ export function formatSubagentCall(
   args: SubagentCallArgs,
   options: Partial<RenderTextOptions> = {},
 ): string {
-  if (options.expanded) return `subagent ${args.agent ?? '...'}\n${args.task ?? '...'}`;
-  return `subagent ${args.agent ?? '...'} ${preview(args.task ?? '...', 60)}`;
+  const title = `subagent ${agentLabel(args.agent)}`;
+  if (options.expanded) return `${title}\n${args.task ?? '...'}`;
+  return `${title} ${preview(args.task ?? '...', 60)}`;
 }
 
 /** 仿宿主 bash 工具：运行中叫 Elapsed，结束后定格为 Took。放在结果最下面一行。 */

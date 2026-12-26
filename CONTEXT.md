@@ -9,7 +9,7 @@
 _避免使用_：Child process、worker process（"worker" 是特定的代理名称，而非子代理的同义词）
 
 **代理（Agent）**：
-一个命名配置，定义子代理的行为：拥有哪些工具、使用哪个模型以及其系统提示词。代理以含 YAML frontmatter 的 `.md` 文件形式定义，存放在 `agents/` 目录中。
+定义子代理使用的工具、模型和系统提示词。预设代理以含 YAML frontmatter 的 `.md` 文件形式存放在 `agents/` 目录中，调用时传入名称。内联代理在调用时传入对象，必填的 `prompt` 定义角色，`name` 仅用于显示，默认值为 `inline`。
 _避免使用_：Agent config、agent profile
 
 **任务（Task）**：
@@ -17,7 +17,7 @@ _避免使用_：Agent config、agent profile
 _避免使用_：Prompt、job、command
 
 **允许的代理（`allowedAgents`）**：
-可选的 frontmatter 字段，限制某个代理可以派发哪些子代理。由父进程在子进程启动前强制执行——子进程永远不会看到其父代理允许列表之外的代理名称。本代理的列表与父进程自身的列表没有交集时，子进程不能派发任何代理。未声明或留空表示不追加限制。
+可选的 frontmatter 字段，限制某个代理可以派发哪些子代理。由父进程在子进程启动前强制执行——子进程永远不会看到其父代理允许列表之外的代理名称。本代理的列表与父进程自身的列表没有交集时，子进程不能派发任何代理。未声明或留空表示不追加限制。调用者一旦受允许列表限制，只能按名称调用预设代理，即使同名也不能传入内联代理。未受限时，`PI_SUBAGENT_VISIBLE` 仅限定子进程可见的预设，不限制内联调用。
 _避免使用_：subagent_agents、agent allowlist、spawn restriction
 
 **工具（`tools`）**：

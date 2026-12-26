@@ -60,6 +60,18 @@ describe('subagent rendering text', () => {
     );
   });
 
+  test('renders inline names without showing role instructions', () => {
+    expect(formatSubagentCall({ agent: { prompt: 'Role' }, task: 'Review' })).toBe(
+      'subagent inline Review',
+    );
+    expect(
+      formatSubagentCall(
+        { agent: { name: 'critic', prompt: 'Role' }, task: 'Review' },
+        { expanded: true },
+      ),
+    ).toBe('subagent critic\nReview');
+  });
+
   test('does not show requested fork in the subagent call preview', () => {
     expect(formatSubagentCall({ agent: 'scout', task: 'List files', session: 'fork' })).toBe(
       'subagent scout List files',
@@ -127,7 +139,7 @@ describe('subagent rendering text', () => {
           {
             id: 'parent-1',
             name: 'subagent',
-            args: { agent: 'researcher' },
+            args: { agent: { name: 'researcher', prompt: 'Research.' } },
             status: 'running',
             nested,
           },

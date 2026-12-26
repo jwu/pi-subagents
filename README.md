@@ -69,6 +69,30 @@ If `fork` is requested but unavailable, pi-subagents falls back to `none` and sh
 
 The tool prompt also guides the model to choose `session: "fork"` when a delegated task depends on the current conversation, prior discussion, or parent session history, and to keep `session: "none"` for self-contained tasks.
 
+### Inline agents
+
+For a single task, pass an object as `agent`. This works even with no agent files installed.
+
+```ts
+subagent({
+  agent: {
+    name: 'test-reviewer',
+    prompt: 'Check whether the tests cover failure cases. Cite file names and line numbers.',
+    tools: ['read', 'grep', 'find'],
+    systemPromptMode: 'append',
+    maxDepth: 0,
+  },
+  task: 'Review the tests in src/auth.',
+  session: 'fork',
+});
+```
+
+Only `agent.prompt` is required inside the object. It supplies the role instructions. The separate `task` describes the work. The optional `name` is a display label that defaults to `inline`. An inline agent never loads or updates a preset with the same name.
+
+Use `systemPromptMode` for `append` (default), `replace`, or `replace-all`. Pass `models`, `tools`, `skills`, `thinkingLevels`, and `allowedAgents` as arrays of strings. The remaining optional fields are `description`, `thinking`, `maxDepth`, and `debug`. The same model, reasoning, session, and depth rules apply to both forms.
+
+When the caller has an explicit or inherited delegation allowlist, it can invoke only permitted presets by name. An inline agent with a matching name is still blocked. An inline agent can restrict its own children with `allowedAgents` or disable further delegation with `maxDepth: 0`.
+
 ### Available subagents in the prompt
 
 The extension exposes discovered sub-agents to the model when the active tool set includes `subagent`:
@@ -193,7 +217,7 @@ The available-subagents prompt entries respect the same filtering: parent sessio
 
 A session that itself runs as an agent, such as `pi --agent` from pi-config, announces its own limits by emitting `pi-subagents:configure` with `{ allowedAgents?, maxDepth? }` on `pi.events`. The `subagent` tool then offers only those agents and counts `maxDepth` from that session's level.
 
-These are passed via environment variables (`PI_SUBAGENT_DEPTH`, `PI_SUBAGENT_MAX_DEPTH`, `PI_SUBAGENT_ALLOWED`). Child processes also receive `PI_SUBAGENT_NAME`, `PI_SUBAGENT_SYSTEM_PROMPT_MODE`, and `PI_SUBAGENT_SESSION` so runtime hooks can distinguish prompt mode and effective session mode.
+These are passed via environment variables (`PI_SUBAGENT_DEPTH`, `PI_SUBAGENT_MAX_DEPTH`, `PI_SUBAGENT_ALLOWED`). Unrestricted callers pass visible preset names through `PI_SUBAGENT_VISIBLE` so nested inline calls remain available even when there are no presets. Child processes also receive `PI_SUBAGENT_NAME`, `PI_SUBAGENT_SYSTEM_PROMPT_MODE`, and `PI_SUBAGENT_SESSION` so runtime hooks can distinguish prompt mode and effective session mode.
 
 ## Session storage
 

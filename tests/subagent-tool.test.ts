@@ -32,6 +32,108 @@ const markerTheme = {
 };
 
 describe('registerSubagentTool', () => {
+  test('runs an inline agent without presets and validates its overrides before launch', async () => {
+    const registered: any[] = [];
+    const calls: unknown[] = [];
+    registerSubagentTool(
+      { registerTool: (tool: unknown) => registered.push(tool) },
+      {
+        agents: [],
+        env: { PI_SUBAGENT_DEPTH: '1', PI_SUBAGENT_MAX_DEPTH: '2' },
+        run: async (options) => {
+          calls.push(options);
+          return { output: 'done' } as AgentResult;
+        },
+      },
+    );
+    const tool = registered[0];
+    expect(tool.parameters.properties.agent.anyOf[1].required).toEqual(['prompt']);
+    const inline = {
+      prompt: 'Review tests.',
+      systemPromptMode: 'replace-all',
+      tools: ['read'],
+      models: ['provider/a'],
+      thinkingLevels: ['low', 'high'],
+      maxDepth: 0,
+    };
+    const invoke = (overrides = {}) =>
+      tool.execute('call', { agent: inline, task: 'Review', ...overrides }, undefined, undefined, {
+        cwd: '/repo',
+      });
+    await expect(invoke({ agent: { prompt: ' ' } })).rejects.toThrow('prompt');
+    await expect(invoke({ model: 'provider/b' })).rejects.toThrow('not allowed');
+    await expect(invoke({ thinking: 'medium' })).rejects.toThrow('not allowed');
+    await invoke({ thinking: 'high' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      agent: { ...inline, name: 'inline', source: 'inline', filePath: '' },
+      task: 'Review',
+      model: 'provider/a',
+      thinking: 'high',
+      depth: 2,
+      inheritedMaxDepth: 2,
+      availableAgents: [],
+      allowInline: true,
+    });
+  });
+
+  test('blocks inline agents even when their name matches a permitted preset', async () => {
+    for (const scope of [
+      { allowedAgents: ['scout'] },
+      { allowedAgents: [] },
+      { env: { PI_SUBAGENT_ALLOWED: 'scout' } },
+      { env: { PI_SUBAGENT_ALLOWED: '' } },
+      { maxDepth: 0 },
+    ]) {
+      const registered: any[] = [];
+      registerSubagentTool(
+        { registerTool: (tool: unknown) => registered.push(tool) },
+        {
+          agents: [agent],
+          env: {},
+          ...scope,
+          run: async () => {
+            throw new Error('unexpected launch');
+          },
+        },
+      );
+      const tool = registered[0];
+      expect(tool.parameters.properties.agent.type).toBe('string');
+      await expect(
+        tool.execute(
+          'call',
+          { agent: { name: 'scout', prompt: 'Override' }, task: 'Review' },
+          undefined,
+          undefined,
+          { cwd: '/repo' },
+        ),
+      ).rejects.toThrow('maxDepth' in scope ? 'depth limit' : 'allowedAgents');
+    }
+  });
+
+  test('keeps nested inline delegation available with no visible presets', async () => {
+    const registered: any[] = [];
+    registerSubagentTool(
+      { registerTool: (tool: unknown) => registered.push(tool) },
+      {
+        agents: [agent],
+        env: { PI_SUBAGENT_VISIBLE: '' },
+        run: async (options) => {
+          expect(options.agent.source).toBe('inline');
+          expect(options.availableAgents).toEqual([]);
+          expect(options.allowInline).toBe(false);
+          return { output: 'done' } as AgentResult;
+        },
+      },
+    );
+    const invoke = (agent: unknown) =>
+      registered[0].execute('call', { agent, task: 'Review' }, undefined, undefined, {
+        cwd: '/repo',
+      });
+    await expect(invoke('scout')).rejects.toThrow('Unknown agent');
+    await invoke({ name: 'scout', prompt: 'Review', allowedAgents: ['scout'] });
+  });
+
   test('filters registered agents through PI_SUBAGENT_ALLOWED', async () => {
     const registered: any[] = [];
     const writer: AgentConfig = { ...agent, name: 'writer' };
@@ -312,15 +414,17 @@ describe('registerSubagentTool', () => {
         },
       );
 
-      const result = await registered[0].execute(
-        'call-1',
-        { agent: 'scout', task: 'Use parent context', session: 'fork' },
-        undefined,
-        undefined,
-        { cwd: '/repo', sessionManager: parent },
-      );
+      for (const target of ['scout', { name: 'scout', prompt: 'Scout.' }]) {
+        const result = await registered[0].execute(
+          'call-1',
+          { agent: target, task: 'Use parent context', session: 'fork' },
+          undefined,
+          undefined,
+          { cwd: '/repo', sessionManager: parent },
+        );
 
-      expect(result.details.session).toMatchObject({ requested: 'fork', effective: 'fork' });
+        expect(result.details.session).toMatchObject({ requested: 'fork', effective: 'fork' });
+      }
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
@@ -619,7 +723,7 @@ describe('registerSubagentTool', () => {
         {
           id: 'parent',
           name: 'subagent',
-          args: { agent: 'researcher' },
+          args: { agent: { name: 'researcher', prompt: 'Research.' } },
           status: 'running',
           nested: {
             agent: 'researcher',
@@ -1175,11 +1279,12 @@ describe('registerSubagentTool', () => {
 
     expect(registered[0].promptGuidelines).toEqual([
       'Available subagents: reviewer, scout',
+      'For a one-off role, pass an inline agent object with a prompt. Keep the task separate.',
       'Use session: "fork" when the delegated task depends on the current conversation, prior discussion, or parent session history. Use the default session: "none" for self-contained tasks.',
     ]);
   });
 
-  test('omits promptGuidelines when no agents are available', () => {
+  test('offers inline delegation and renders its name even without presets', () => {
     const registered: any[] = [];
 
     registerSubagentTool(
@@ -1187,7 +1292,18 @@ describe('registerSubagentTool', () => {
       { agents: [] },
     );
 
-    expect(registered[0].promptGuidelines).toBeUndefined();
+    const tool = registered[0];
+    expect(tool.promptGuidelines[0]).toContain('inline agent');
+    const render = (name?: string) =>
+      tool
+        .renderCall({ agent: { name, prompt: 'Role instructions' }, task: 'Review' }, testTheme, {
+          expanded: false,
+        })
+        .render(120)
+        .join('')
+        .trim();
+    expect(render()).toBe('subagent inline Review');
+    expect(render('test reviewer')).toBe('subagent test reviewer Review');
   });
 
   test('promptGuidelines respects an explicit session allowlist', () => {

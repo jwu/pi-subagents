@@ -3,6 +3,7 @@ export type SystemPromptModeEnv = 'replace' | 'replace-all' | 'append';
 export type RecursionEnv = Partial<
   Record<
     | 'PI_SUBAGENT_ALLOWED'
+    | 'PI_SUBAGENT_VISIBLE'
     | 'PI_SUBAGENT_DEPTH'
     | 'PI_SUBAGENT_MAX_DEPTH'
     | 'PI_SUBAGENT_NAME'
@@ -18,7 +19,10 @@ export function parseEnvNumber(value: string | undefined): number | undefined {
 }
 
 export function allowedAgentNames(env: RecursionEnv): Set<string> | undefined {
-  const raw = env?.PI_SUBAGENT_ALLOWED;
+  return parseAgentNames(env?.PI_SUBAGENT_ALLOWED);
+}
+
+export function parseAgentNames(raw: string | undefined): Set<string> | undefined {
   // 变量缺失表示不限制；空值表示一个代理都不允许。
   if (raw === undefined) return undefined;
   return new Set(

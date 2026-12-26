@@ -10,7 +10,10 @@ import {
 import { Container, Markdown, Spacer, Text } from '@earendil-works/pi-tui';
 import {
   delegationDepthLimit,
+  inlineAgentSchema,
+  type InlineAgentProfile,
   narrowAllowedAgents,
+  resolveInlineAgent,
   selectAgentModel,
   selectAgentThinking,
   type ThinkingLevel,
@@ -29,8 +32,8 @@ import {
   type SubagentSessionMode,
 } from './subagent-executor.ts';
 import {
+  agentLabel,
   contextUsageSeverity,
-  formatSubagentCall,
   formatSubagentDuration,
   formatSubagentResultLines,
   formatUsage,
@@ -40,14 +43,16 @@ import { numberArg, preview, shortenPath, stringArg } from './tool-args.ts';
 import {
   allowedAgentNames,
   isPastMaxDepth,
+  parseAgentNames,
   parseEnvNumber,
   type RecursionEnv,
 } from './env-utils.ts';
 
-const SubagentParams = {
+const namedAgent = { type: 'string', description: 'Name of the agent to invoke' };
+const subagentParams = (allowInline: boolean): any => ({
   type: 'object',
   properties: {
-    agent: { type: 'string', description: 'Name of the agent to invoke' },
+    agent: allowInline ? { anyOf: [namedAgent, inlineAgentSchema] } : namedAgent,
     task: { type: 'string', description: 'Task to delegate to the agent' },
     model: {
       type: 'string',
@@ -70,10 +75,10 @@ const SubagentParams = {
   },
   required: ['agent', 'task'],
   additionalProperties: false,
-} as any;
+});
 
 type SubagentParamsType = {
-  agent: string;
+  agent: string | InlineAgentProfile;
   task: string;
   cwd?: string;
   model?: string;
@@ -330,7 +335,7 @@ function styledToolTitle(
       return `${theme.fg('toolTitle', theme.bold('webfetch'))} ${theme.fg('accent', url)}${mode ? theme.fg('toolOutput', ` (${mode})`) : ''}`;
     }
     case 'subagent': {
-      const agent = stringArg(args, 'agent') ?? '';
+      const agent = agentLabel(args.agent);
       const task = stringArg(args, 'task');
       return `${theme.fg('toolTitle', theme.bold('subagent'))} ${theme.fg('accent', agent)}${task ? ` ${theme.fg('dim', JSON.stringify(preview(task, 60)))}` : ''}`.trimEnd();
     }
@@ -365,9 +370,9 @@ function styledSubagentCall(
   theme: CollapsedTheme,
   expanded: boolean,
 ): string {
-  const title = `${theme.fg('toolTitle', theme.bold('subagent'))} ${theme.fg('accent', args.agent ?? '...')}`;
+  const title = `${theme.fg('toolTitle', theme.bold('subagent'))} ${theme.fg('accent', agentLabel(args.agent))}`;
   if (expanded) return `${title}\n${theme.fg('dim', args.task ?? '...')}`;
-  return `${title} ${theme.fg('dim', formatSubagentCall(args).replace(/^subagent \S+ /, ''))}`;
+  return `${title} ${theme.fg('dim', preview(args.task ?? '...', 60))}`;
 }
 
 function renderResultLines(
@@ -445,11 +450,13 @@ export function registerSubagentTool(
     inheritedAllowed && [...inheritedAllowed],
   );
   const allowed = allowedNames && new Set(allowedNames);
+  const allowInline = !atDepthLimit && !allowed;
+  const visible = parseAgentNames(env.PI_SUBAGENT_VISIBLE);
   const agents = atDepthLimit
     ? []
-    : allowed
-      ? options.agents.filter((candidate) => allowed.has(candidate.name))
-      : options.agents;
+    : options.agents.filter(
+        ({ name }) => (!allowed || allowed.has(name)) && (!visible || visible.has(name)),
+      );
   const runner = options.run ?? runSubagent;
   const progressCoordinator = new ProgressUpdateCoordinator();
 
@@ -466,9 +473,14 @@ export function registerSubagentTool(
       : [],
   );
   const promptGuidelines =
-    agentNames.length > 0
+    agentNames.length > 0 || allowInline
       ? [
-          `Available subagents: ${agentNames}`,
+          ...(agentNames ? [`Available subagents: ${agentNames}`] : []),
+          ...(allowInline
+            ? [
+                'For a one-off role, pass an inline agent object with a prompt. Keep the task separate.',
+              ]
+            : []),
           ...modelGuidelines,
           ...thinkingGuidelines,
           sessionGuideline,
@@ -478,11 +490,13 @@ export function registerSubagentTool(
   pi.registerTool({
     name: 'subagent',
     label: 'Subagent',
-    description: 'Delegate a task to a named sub-agent running in an isolated pi process.',
+    description: allowInline
+      ? 'Delegate a task to a named or inline sub-agent running in an isolated pi process.'
+      : 'Delegate a task to a named sub-agent running in an isolated pi process.',
     promptSnippet:
       'Delegate isolated tasks with subagent({ agent, task, cwd?, model?, thinking?, session? }).',
     promptGuidelines,
-    parameters: SubagentParams,
+    parameters: subagentParams(allowInline),
 
     async execute(
       _toolCallId: string,
@@ -492,7 +506,13 @@ export function registerSubagentTool(
       ctx: ExtensionContext,
     ) {
       if (atDepthLimit) throw new Error('This agent has reached its delegation depth limit.');
-      const agent = agents.find((candidate) => candidate.name === params.agent);
+      if (typeof params.agent !== 'string' && !allowInline) {
+        throw new Error('Inline agents are not permitted when allowedAgents is restricted.');
+      }
+      const agent =
+        typeof params.agent === 'string'
+          ? agents.find((candidate) => candidate.name === params.agent)
+          : resolveInlineAgent(params.agent);
       if (!agent) {
         throw new Error(
           `Unknown agent: ${params.agent}. Available agents: ${availableAgentsText(agents)}.`,
@@ -514,6 +534,7 @@ export function registerSubagentTool(
           depth: depth + 1,
           inheritedMaxDepth: depthLimit,
           availableAgents: availableSubagentsForAgent(agent, availableSubagents),
+          allowInline: allowInline && !agent.allowedAgents,
           agentDir: options.agentDir,
           session,
           toolCallId: _toolCallId,

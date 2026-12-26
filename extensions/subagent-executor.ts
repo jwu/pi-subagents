@@ -119,6 +119,7 @@ export interface RunSubagentOptions {
   /** 当前进程从祖先继承的深度上限（自身的 PI_SUBAGENT_MAX_DEPTH）；顶层会话没有。 */
   inheritedMaxDepth?: number;
   availableAgents?: string[];
+  allowInline?: boolean;
   tempRoot?: string;
   outputArchiveDir?: string;
   agentDir?: string;
@@ -500,7 +501,18 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
     };
     // 一个代理都不剩时也要写出空列表：变量缺失表示不限制，子进程还会继承本进程环境里的旧值。
     const visibleAgents = narrowAllowedAgents(options.availableAgents, options.agent.allowedAgents);
-    if (visibleAgents) env.PI_SUBAGENT_ALLOWED = visibleAgents.join(',');
+    if (visibleAgents) {
+      // 未限制委派时，只传递可见的预设名称，避免把它们误当作禁止内联代理的允许列表。
+      if (
+        options.allowInline &&
+        !options.agent.allowedAgents &&
+        env.PI_SUBAGENT_ALLOWED === undefined
+      ) {
+        env.PI_SUBAGENT_VISIBLE = visibleAgents.join(',');
+      } else {
+        env.PI_SUBAGENT_ALLOWED = visibleAgents.join(',');
+      }
+    }
     env.PI_SUBAGENT_DEBUG = options.agent.debug ? 'true' : 'false';
 
     const reportUsage =
