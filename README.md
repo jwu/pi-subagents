@@ -205,6 +205,8 @@ Sub-agent sessions are saved as `.jsonl` files for post-hoc debugging:
   └── ...
 ```
 
+When `pi.appendUsage()` is available, parent session totals include completed assistant requests from subagents, including nested delegations and requests completed before a failure. `/session` attributes each request to its reported provider and model. Each `subagent` usage entry identifies the agent and child session in its `note`, falling back to the tool call ID when the session header is unavailable. Reports that scan both parent and child files should exclude these mirrored entries from global totals. Without this API, the tool result still shows usage.
+
 Each file contains one JSON object per line — session headers, messages, tool calls, and usage data. Parent pi sessions live in the same project directory (no `subagents/` subdirectory). When `session: "fork"` succeeds, the branched child session is still written under `subagents/` and points back to the parent session in its header.
 
 ## Development

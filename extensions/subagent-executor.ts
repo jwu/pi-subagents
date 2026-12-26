@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentConfig } from './agent-loader.ts';
 import { resolveSkills } from './skill-resolver.ts';
+import { createUsageReporter, type SubagentUsageRecord } from './subagent-usage.ts';
 
 export interface AgentUsage {
   input: number;
@@ -112,6 +113,8 @@ export interface RunSubagentOptions {
   cwd: string;
   signal?: AbortSignal;
   onProgress?: (progress: AgentProgress) => void;
+  onUsage?: (record: SubagentUsageRecord) => void;
+  toolCallId?: string;
   depth?: number;
   /** 当前进程从祖先继承的深度上限（自身的 PI_SUBAGENT_MAX_DEPTH）；顶层会话没有。 */
   inheritedMaxDepth?: number;
@@ -500,6 +503,9 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
     if (visibleAgents) env.PI_SUBAGENT_ALLOWED = visibleAgents.join(',');
     env.PI_SUBAGENT_DEBUG = options.agent.debug ? 'true' : 'false';
 
+    const reportUsage =
+      options.onUsage &&
+      createUsageReporter(options.agent.name, options.onUsage, options.toolCallId);
     const processLine = (line: string) => {
       if (!line.trim()) return;
       let event: Record<string, unknown>;
@@ -508,6 +514,9 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
       } catch {
         return;
       }
+
+      if (!event || typeof event !== 'object') return;
+      reportUsage?.(event);
 
       if (event.type === 'tool_execution_start') {
         tools.push({

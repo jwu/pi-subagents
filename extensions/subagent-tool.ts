@@ -18,6 +18,7 @@ import {
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import type { AgentConfig } from './agent-loader.ts';
+import type { SubagentUsageRecord } from './subagent-usage.ts';
 import {
   availableSubagentsForAgent,
   type AgentProgress,
@@ -80,7 +81,29 @@ type SubagentParamsType = {
   session?: SubagentSessionMode;
 };
 
-type RegisterablePi = Pick<ExtensionAPI, 'registerTool'>;
+// pi 1.8 之前没有 appendUsage。
+type RegisterablePi = Pick<ExtensionAPI, 'registerTool'> & {
+  appendUsage?: (record: SubagentUsageRecord) => void;
+};
+
+function usageCallback(pi: RegisterablePi, ctx: ExtensionContext) {
+  if (!pi.appendUsage) return;
+  let sessionId: string;
+  try {
+    sessionId = ctx.sessionManager.getSessionId();
+    if (!sessionId) return;
+  } catch {
+    return;
+  }
+  return (record: SubagentUsageRecord) => {
+    try {
+      if (ctx.sessionManager.getSessionId() === sessionId) pi.appendUsage?.(record);
+    } catch {
+      // 会话可能已释放，读取 ctx 或写入用量都会抛错。不能让 stdout 回调中断宿主。
+    }
+  };
+}
+
 export interface RegisterSubagentToolOptions {
   agents: AgentConfig[];
   run?: typeof runSubagent;
@@ -493,6 +516,8 @@ export function registerSubagentTool(
           availableAgents: availableSubagentsForAgent(agent, availableSubagents),
           agentDir: options.agentDir,
           session,
+          toolCallId: _toolCallId,
+          onUsage: usageCallback(pi, ctx),
           onProgress: (progress) => {
             if (progress.status === 'running') {
               progressCoordinator.queue(_toolCallId, progress, onUpdate);
