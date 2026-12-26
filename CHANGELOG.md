@@ -1,3 +1,10 @@
+# [2.8.0](https://github.com/jwu/pi-subagents/compare/v2.7.1...v2.8.0) (2026-12-26)
+
+
+### Features
+
+* report subagent usage to the parent Pi session ([e3b245c](https://github.com/jwu/pi-subagents/commit/e3b245c7fe5f125a6375904b0c88a97a05c33036))
+
 ## [2.7.1](https://github.com/jwu/pi-subagents/compare/v2.7.0...v2.7.1) (2026-12-22)
 
 
