@@ -394,6 +394,8 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
 
   const usage = emptyUsage();
   const tools: AgentToolLog[] = [];
+  const firstIndexById = new Map<string, number>();
+  const running = new Set<number>();
   let output = '';
   let stderr = '';
   let model: string | undefined;
@@ -406,15 +408,17 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
 
   const progress = (status: AgentProgress['status']): AgentProgress => {
     const at = now();
+    // 数组独立，运行中的行逐次刷新耗时。已结束的行冻结后共享，迟到的事件只替换对应行。
+    const snapshot = tools.slice();
+    for (const index of running) {
+      const tool = tools[index];
+      snapshot[index] = { ...tool, elapsedMs: at - (tool.startedAt ?? at) };
+    }
     return {
       agent: options.agent.name,
       status,
       output,
-      // 每个快照复制工具行，避免后续事件改动已经发出去的进度对象。
-      tools: tools.map((tool) => ({
-        ...tool,
-        elapsedMs: tool.status === 'running' ? at - (tool.startedAt ?? at) : tool.elapsedMs,
-      })),
+      tools: snapshot,
       usage: { ...usage },
       startedAt,
       elapsedMs: at - startedAt,
@@ -531,8 +535,13 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
       reportUsage?.(event);
 
       if (event.type === 'tool_execution_start') {
+        const index = tools.length;
+        const id = String(event.toolCallId ?? index);
+        // 重复 ID 仍命中最早的调用，包括与自动编号冲突的情况。
+        if (!firstIndexById.has(id)) firstIndexById.set(id, index);
+        running.add(index);
         tools.push({
-          id: String(event.toolCallId ?? tools.length),
+          id,
           name: String(event.toolName ?? 'tool'),
           args:
             event.args && typeof event.args === 'object'
@@ -547,20 +556,27 @@ export async function runSubagent(options: RunSubagentOptions): Promise<AgentRes
       }
 
       if (event.type === 'tool_execution_update') {
-        const id = String(event.toolCallId ?? '');
-        const tool = tools.find((item) => item.id === id);
+        const index = firstIndexById.get(String(event.toolCallId ?? ''));
         const nested = progressFromPartialResult(event.partialResult);
-        if (tool && nested) tool.nested = nested;
+        if (index !== undefined && nested) {
+          const tool = tools[index];
+          if (tool.status === 'running') tool.nested = nested;
+          else tools[index] = Object.freeze({ ...tool, nested });
+        }
         emit();
         return;
       }
 
       if (event.type === 'tool_execution_end') {
-        const id = String(event.toolCallId ?? '');
-        const tool = tools.find((item) => item.id === id);
-        if (tool) {
-          tool.status = 'done';
-          tool.elapsedMs = now() - (tool.startedAt ?? now());
+        const index = firstIndexById.get(String(event.toolCallId ?? ''));
+        if (index !== undefined) {
+          const tool = tools[index];
+          running.delete(index);
+          tools[index] = Object.freeze({
+            ...tool,
+            status: 'done',
+            elapsedMs: now() - (tool.startedAt ?? now()),
+          });
         }
         emit();
         return;

@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { resolvePiEntryPoint, runSubagent } from '../extensions/subagent-executor.ts';
+import {
+  resolvePiEntryPoint,
+  runSubagent,
+  type AgentProgress,
+} from '../extensions/subagent-executor.ts';
 import type { AgentConfig } from '../extensions/agent-loader.ts';
 
 const baseAgent: AgentConfig = {
@@ -532,6 +536,62 @@ describe('runSubagent', () => {
     });
 
     expect(updates.some((update) => update.tools[0]?.nested?.agent === 'researcher')).toBe(true);
+  });
+
+  test('isolates snapshots and keeps the first matching call across late updates', async () => {
+    const updates: AgentProgress[] = [];
+    let clock = 0;
+    const result = await runSubagent({
+      agent: baseAgent,
+      task: 'Track calls',
+      cwd: '/repo',
+      now: () => clock,
+      resolvePi: () => ({ command: 'unused', entryPoint: null }),
+      fs: {
+        makeTempDir: async () => '/tmp/pi-subagents-test/run-snapshots',
+        writeFile: async () => undefined,
+        removeDir: async () => undefined,
+      },
+      onProgress: (progress) => updates.push(progress),
+      runner: async (_, handlers) => {
+        const send = (event: string, toolCallId?: string | number, output?: string) => {
+          clock += 10;
+          handlers.stdout(
+            JSON.stringify({
+              type: `tool_execution_${event}`,
+              toolCallId,
+              partialResult: output && { details: { agent: 'child', status: 'running', output } },
+            }) + '\n',
+          );
+        };
+        send('start');
+        send('start', 0);
+        send('end');
+        send('end', '0');
+        send('update', 'unknown', 'ignored');
+        send('update', 0, 'late');
+        send('end', 0);
+        handlers.stdout('{"type":"message_end","message":{"role":"assistant","content":"ok"}}\n');
+        return { exitCode: 0 };
+      },
+    });
+
+    const [first, second, missing, ended, unknown, late] = updates.map((p) => p.tools);
+    expect(first).toHaveLength(1);
+    expect(second.map((tool) => tool.id)).toEqual(['0', '0']);
+    expect(missing.map((tool) => tool.status)).toEqual(['running', 'running']);
+    expect(ended[0].elapsedMs).toBe(30);
+    expect(ended[1].elapsedMs).toBe(20);
+    expect(unknown[1].elapsedMs).toBe(30);
+    expect(unknown).not.toBe(ended);
+    expect(unknown[0]).toBe(ended[0]);
+    expect(Object.isFrozen(ended[0])).toBe(true);
+    expect(ended[0].nested).toBeUndefined();
+    expect(late[0].nested?.output).toBe('late');
+    expect(late[0].elapsedMs).toBe(30);
+    expect(result.tools[0].elapsedMs).toBe(60);
+    expect(result.tools[1].status).toBe('running');
+    expect(result.tools[1].nested).toBeUndefined();
   });
 
   test('records per-tool durations and freezes them when a tool ends', async () => {
