@@ -1,3 +1,10 @@
+## [2.9.1](https://github.com/jwu/pi-subagents/compare/v2.9.0...v2.9.1) (2026-12-29)
+
+
+### Performance Improvements
+
+* index running tools and reuse completed progress rows ([51c23ac](https://github.com/jwu/pi-subagents/commit/51c23acb1df8d1b687ccf355f9a2982b7883e7b4))
+
 # [2.9.0](https://github.com/jwu/pi-subagents/compare/v2.8.0...v2.9.0) (2026-12-26)
 
 
