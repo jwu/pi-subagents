@@ -6,7 +6,7 @@ pi-subagents — pi 的子代理扩展。向隔离的 pi 子进程委派任务�
 
 - **类型**：pi 扩展（npm 包），TypeScript + Bun
 - **运行环境**：Node ≥20，Bun 作为运行器、测试器、类型检查器
-- **发布**：semantic-release + conventional commits；`bun run release`
+- **发布**：在 `jwu/pi-subagents` 的 `main` 分支手动触发 [Release](.github/workflows/release.yml)。semantic-release 根据 conventional commits 推算版本，通过 npm OIDC 发布。
 - **语言**：项目文档与注释以中文为主
 
 ## 关键结构
@@ -47,6 +47,8 @@ bun run lint                 # format:check + typecheck
 可直接执行：读文件、搜索、格式化、typecheck、单测
 
 必须先确认：安装依赖、删除文件、git push、修改 CI、发布 release
+
+推送不会自动发布。默认 `mode=check` 执行 lint、测试和 `npm pack --dry-run`。确认 npm 已为 `@johnnywu/pi-subagents` 信任 `jwu/pi-subagents` 的 `release.yml` 后，运行 `mode=preview`，核对 semantic-release 预演的版本和变更说明。获准发布后，在同一提交上运行 `mode=publish`。若 `main` 已前移，重新预演。
 
 ## 参考与反参考
 

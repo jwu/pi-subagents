@@ -248,7 +248,9 @@ bun run typecheck
 bun run format
 
 # Release (requires GH_TOKEN and NPM_TOKEN)
-bun run release
+gh workflow run release.yml --ref main -f mode=preview
+# After a successful preview, publish the same main commit via npm OIDC.
+gh workflow run release.yml --ref main -f mode=publish
 ```
 
 This project uses [semantic-release](https://semantic-release.gitbook.io) with [conventional commits](https://www.conventionalcommits.org/).
